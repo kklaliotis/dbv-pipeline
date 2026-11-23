@@ -54,6 +54,8 @@ class MeasurePSF(PipelineStage):
         fwhm = self.read_psf_fwhm(isolated_dir, bands)
         ellipticity = self.measure_psf_ellipticity(isolated_dir, fwhm / scale)
         stats = self.compute_fwhm_stats(fwhm, bands)
+        ncells = self.compute_mean_psf_per_band(isolated_dir, bands)
+        stats["n_cells"] = ncells  # include ncells per band dict in stats
         checks = self.compare_psf_to_internal(stats,
                                               self.config["internal_psf"],
                                               self.config["model_pixel_scale"],
@@ -162,6 +164,8 @@ class MeasurePSF(PipelineStage):
             ncells[band] = len(first)
 
         np.save(isolated_dir / "psf_mean.npy", psf_mean)
+
+        return ncells
 
 
 
