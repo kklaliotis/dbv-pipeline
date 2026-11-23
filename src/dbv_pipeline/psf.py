@@ -142,6 +142,29 @@ class MeasurePSF(PipelineStage):
                 out[a:a + chunk] = np.hypot(ixx - iyy, 2.0 * ixy) / (ixx + iyy)
         return out
 
+    def compute_mean_psf_per_band(self, isolated_dir, bands):
+        """
+        Compute the mean PSF stamp per band over DISTINCT cells;
+          note the PSF is constant within each 150px cell
+        """
+        psf_stamps = np.load(isolated_dir / "psf.npy", mmap_mode="r")  # (N, P, P, C)
+        meta = np.load(isolated_dir / "meta.npz")
+        split = meta["split"]
+        train = np.flatnonzero(split == 0)
+
+        psf_mean = np.empty(psf_stamps.shape[1:], dtype=np.float64)
+        ncells = {}
+
+        for k, band in enumerate(bands):
+            s = np.ascontiguousarray(psf_stamps[train, ..., k]).reshape(len(train), -1)
+            _, first = np.unique(s, axis=0, return_index=True)  # get one stamp per cell
+            psf_mean[..., k] = s[first].astype(np.float64).mean(axis=0).reshape(psf_stamps.shape[1:3])
+            ncells[band] = len(first)
+
+        np.save(isolated_dir / "psf_mean.npy", psf_mean)
+
+
+
     def compute_fwhm_stats(self, fwhm, bands):
         """
         Compute the FWHM percentiles for each band.
