@@ -475,6 +475,35 @@ class FileCollection(Directory):
         return str(self.file / filename)
 
 
+class NpyFile(DataFile):
+    """
+    A single numpy array (.npy). The stage writes it with np.save(self.get_output(tag), array); there is no
+    provenance (the .npy format has no place for it).
+    """
+
+    suffix = "npy"
+
+    @classmethod
+    def open(cls, path, mode, **kwargs):
+        if mode == "r" and not pathlib.Path(path).is_file():
+            raise ValueError(f"npy input {path} does not exist")
+        return pathlib.Path(path)
+
+    def close(self):
+        pass
+
+    def write_provenance(self):
+        pass
+
+    def read_provenance(self):
+        return {}
+
+    def read(self):
+        import numpy as np
+
+        return np.load(self.path)
+
+
 class PNGFile(DataFile):
     suffix = "png"
 

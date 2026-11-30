@@ -1,5 +1,5 @@
 from .base_stage import PipelineStage
-from .data_types import DebvaderDataset, Directory, YamlFile
+from .data_types import DebvaderDataset, Directory, NpyFile, YamlFile
 import numpy as np
 
 
@@ -19,14 +19,17 @@ class MeasurePSF(PipelineStage):
 
     Outputs
     -------
-    psf_stats : yaml with FWHM percentiles per band, the configured G_int, a suggested G_int, and `ok`
+    psf_stats : yaml with FWHM percentiles per band, the configured G_int, a suggested G_int, `ok`, and the
+                number of distinct training cells per band behind psf_mean
     qa_psf    : FWHM histograms per band with the configured and suggested G_int marked
+    psf_mean  : (P, P, C) float64, mean PSF over the DISTINCT cells of the training split, for the kernel taper
+                (guide §3.4, prescription E; debvader TrainingConfig.psf_mean)
 
     """
 
     name = "MeasurePSF"
     inputs = [("isolated_cutouts", DebvaderDataset)]
-    outputs = [("psf_stats", YamlFile), ("qa_psf", Directory)]
+    outputs = [("psf_stats", YamlFile), ("qa_psf", Directory), ("psf_mean", NpyFile)]
     config_options = {
         "bands": [str],             # global
         "pixel_scale": float,       # global: data grid, arcsec per pixel
@@ -34,6 +37,7 @@ class MeasurePSF(PipelineStage):
         "internal_psf": dict,       # global: {form, beta, fwhm_arcsec}
         "fwhm_margin": 0.9,         # suggest G_int = margin * (narrowest observed FWHM)
         "min_sampling_px": 2.5,     # G_int FWHM must cover at least this many model pixels (guide, section 3.4)
+        "min_psf_cells": 100,       # warn if psf_mean averages fewer distinct training cells (its noise ~ 1/n_cells)
     }
 
     def run(self):
@@ -54,8 +58,8 @@ class MeasurePSF(PipelineStage):
         fwhm = self.read_psf_fwhm(isolated_dir, bands)
         ellipticity = self.measure_psf_ellipticity(isolated_dir, fwhm / scale)
         stats = self.compute_fwhm_stats(fwhm, bands)
-        ncells = self.compute_mean_psf_per_band(isolated_dir, bands)
-        stats["n_cells"] = ncells  # include ncells per band dict in stats
+        psf_mean, ncells = self.compute_mean_psf_per_band(isolated_dir, bands)
+        np.save(self.get_output("psf_mean"), psf_mean)
         checks = self.compare_psf_to_internal(stats,
                                               self.config["internal_psf"],
                                               self.config["model_pixel_scale"],
@@ -66,11 +70,15 @@ class MeasurePSF(PipelineStage):
         psf_info = {"ok": ok,
                     "n_objects": int(fwhm.shape[0]),
                     "fwhm_stats": stats,
+                    "psf_mean_n_cells": ncells,  # NOT inside fwhm_stats: compare_psf_to_internal reads its keys as bands
                     "internal_psf": self.config["internal_psf"],
                     "suggested_internal_psf_fwhm": {band: check["suggested_fwhm"] for band, check in checks.items()},
                     "ok_per_band": {band: check["ok"] for band, check in checks.items()},
                     "errors": [e for check in checks.values() for e in check["errors"]],
-                    "warnings": [w for check in checks.values() for w in check["warnings"]]}
+                    "warnings": [w for check in checks.values() for w in check["warnings"]]
+                                + [f"{band}: psf_mean averages only {n} distinct training cells "
+                                   f"(min_psf_cells {self.config['min_psf_cells']})"
+                                   for band, n in ncells.items() if n < self.config["min_psf_cells"]]}
 
         write_yaml(psf_stats_out, psf_info)
         self.make_qa_figs(fwhm, ellipticity, checks, bands, qa_out)
@@ -146,13 +154,23 @@ class MeasurePSF(PipelineStage):
 
     def compute_mean_psf_per_band(self, isolated_dir, bands):
         """
-        Compute the mean PSF stamp per band over DISTINCT cells;
-          note the PSF is constant within each 150px cell
+        Compute the mean PSF stamp per band over DISTINCT cells of the training split (guide §3.4).
+
+        The PSF is constant within each 150 px cell, and every object of a cell carries the same float32 stamp, so
+        identical bytes = same cell; averaging one stamp per cell weights cells, not objects. Training split only,
+        so that no validation or test information enters the kernels (guide §15 step 5).
+
+        Returns
+        -------
+        psf_mean : numpy.ndarray, (P, P, C), float64
+        ncells : dict {band: number of distinct cells}
         """
         psf_stamps = np.load(isolated_dir / "psf.npy", mmap_mode="r")  # (N, P, P, C)
         meta = np.load(isolated_dir / "meta.npz")
         split = meta["split"]
         train = np.flatnonzero(split == 0)
+        if len(train) == 0:
+            raise ValueError(f"{isolated_dir} has no training objects (split == 0): cannot build psf_mean")
 
         psf_mean = np.empty(psf_stamps.shape[1:], dtype=np.float64)
         ncells = {}
@@ -161,11 +179,9 @@ class MeasurePSF(PipelineStage):
             s = np.ascontiguousarray(psf_stamps[train, ..., k]).reshape(len(train), -1)
             _, first = np.unique(s, axis=0, return_index=True)  # get one stamp per cell
             psf_mean[..., k] = s[first].astype(np.float64).mean(axis=0).reshape(psf_stamps.shape[1:3])
-            ncells[band] = len(first)
+            ncells[band] = int(len(first))
 
-        np.save(isolated_dir / "psf_mean.npy", psf_mean)
-
-        return ncells
+        return psf_mean, ncells
 
 
 
@@ -305,6 +321,7 @@ class CheckKernels(PipelineStage):
     ------
     isolated_cutouts : DebvaderDataset
     psf_stats        : yaml from MeasurePSF (refuses to run if `ok` is false)
+    psf_mean         : npy from MeasurePSF, for kernel_filter "taper" (check against P_used, guide §3.4)
 
     Outputs
     -------
@@ -315,7 +332,7 @@ class CheckKernels(PipelineStage):
     """
 
     name = "CheckKernels"
-    inputs = [("isolated_cutouts", DebvaderDataset), ("psf_stats", YamlFile)]
+    inputs = [("isolated_cutouts", DebvaderDataset), ("psf_stats", YamlFile), ("psf_mean", NpyFile)]
     outputs = [("kernel_report", YamlFile), ("qa_kernels", Directory)]
     config_options = {
         "internal_psf": dict,       # global

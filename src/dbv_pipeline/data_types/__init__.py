@@ -9,6 +9,7 @@ from .base import (
     FitsFile,
     HDFFile,
     JSONFile,
+    NpyFile,
     ParquetFile,
     PickleFile,
     PNGFile,

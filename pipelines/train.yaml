@@ -22,6 +22,7 @@ inputs:
   isolated_cutouts: /pscratch/sd/l/laliotis/dbv/test1/data_dp2/isolated_cutouts
   empty_cutouts: /pscratch/sd/l/laliotis/dbv/test1/data_dp2/empty_cutouts
   psf_stats: /pscratch/sd/l/laliotis/dbv/test1/data_dp2/psf_stats.yml
+  psf_mean: /pscratch/sd/l/laliotis/dbv/test1/data_dp2/psf_mean.npy
   noise_model: /pscratch/sd/l/laliotis/dbv/test1/data_dp2/noise_model.yml
 
 config: pipelines/config_test1.yaml

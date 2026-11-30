@@ -1,5 +1,5 @@
 from .base_stage import PipelineStage
-from .data_types import BlendDataset, DebvaderDataset, Directory, ModelDirectory, YamlFile
+from .data_types import BlendDataset, DebvaderDataset, Directory, ModelDirectory, NpyFile, YamlFile
 
 # Heavy or environment-specific imports (keras, debvader, numpy) go inside run().
 # Training keeps its checkpoints in <work_dir>/training/<run_name>, which is NOT a declared output, so that an
@@ -19,6 +19,7 @@ class TrainPrior(PipelineStage):
     isolated_cutouts : DebvaderDataset
     noise_model      : yaml from MeasureNoise (the noise factor per band)
     kernel_report    : yaml from CheckKernels (also forces the order: no training if the kernel check failed)
+    psf_mean         : npy from MeasurePSF; its path goes into debvader TrainingConfig.psf_mean (kernel taper)
 
     Outputs
     -------
@@ -29,7 +30,8 @@ class TrainPrior(PipelineStage):
     """
 
     name = "TrainPrior"
-    inputs = [("isolated_cutouts", DebvaderDataset), ("noise_model", YamlFile), ("kernel_report", YamlFile)]
+    inputs = [("isolated_cutouts", DebvaderDataset), ("noise_model", YamlFile), ("kernel_report", YamlFile),
+              ("psf_mean", NpyFile)]
     outputs = [("prior_model", ModelDirectory), ("qa_prior", Directory)]
     config_options = {
         "run_name": "prior",
