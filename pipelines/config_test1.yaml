@@ -58,12 +58,13 @@ MakeCutouts:
       shape_band: i
       sky_tries: 5000
       seed: 1234
+      fill_center_max: 0.2
     masking:
       method: footprint
       grow_px: 2
       shared_k: 2.0
     export:
-      apply: [cut1, cut2, cut3, in_region, cut4, cut5, cut6, cut7, cut8, mask, psf]   # psf: the coadd has a PSF for the object in every band
+      apply: [cut1, cut2, cut3, in_region, cut4, cut5, cut6, cut7, cut8, mask, psf, fill]   
       mask_planes: [NO_DATA, SATURATED, COSMIC_RAY, INTERPOLATED, DETECTION_EDGE]
       n_empty_per_patch: 400
       # Empty-sky windows may contain detected pixels (replaced by real sky from the patch); the emptiest are
