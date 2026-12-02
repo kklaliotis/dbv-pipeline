@@ -143,9 +143,11 @@ class MakeCutouts(PipelineStage):
         apply = list(cfg["export"]["apply"])
 
         def flag(name):
+            # A cut without its column is stale patch files, not a cut rejecting everything: fail loudly.
             col = "in_region" if name == "in_region" else f"{name}_pass"
             if col not in t:
-                return np.zeros(len(t), bool)
+                raise KeyError(f"the stamps patch tables in {pdir} have no column {col!r} for the cut {name!r}: "
+                               "they are stale; delete their done_* markers and re-run MakeCutouts")
             return t[col].astype("boolean").fillna(False).to_numpy(bool)
 
         def boolean(col, default=False):
