@@ -74,6 +74,7 @@ MakeCutouts:
       fill: sky_window
       fill_bg_grow_px: 5   # gaussian / shuffle: background = farther than this from any detected pixel
     export:
+      # also available (catalogue flags, recorded, not applied): rubin_isolated, rubin_deblend
       apply: [cut1, cut2, cut3, in_region, cut4, cut5, cut6, cut7, cut8, mask, psf, fill]   
       mask_planes: [NO_DATA, SATURATED, COSMIC_RAY, INTERPOLATED, DETECTION_EDGE]
       n_empty_per_patch: 400
