@@ -39,3 +39,55 @@ def test_dp2_field_is_shared(tmp_path):
     assert c.name == "t" and c["cuts"]["snr_min"] == 5.0 and (tmp_path / "config_test.yaml").exists()
     with pytest.raises(ValueError, match="both"):
         build_dp2_cutouts_config(dict(GLOBAL, dp2_field=field, dp2_cutouts=dict(BLOCK)), tmp_path)
+
+
+# ----------------------------------------------------------------------------- build_debvader_config
+def _train_cfg(**debvader):
+    return dict(bands=list("ugrizy"), pixel_scale=0.2, model_pixel_scale=0.1, stamp_arcsec=11.8,
+                internal_psf={"form": "moffat", "beta": 4.765, "fwhm_arcsec": 0.5}, kernel_reg=1e-3,
+                debvader=debvader)
+
+
+def test_debvader_config_injects_shared_values():
+    pytest.importorskip("debvader")
+    from dbv_pipeline.utils.config import build_debvader_config
+
+    c = build_debvader_config(_train_cfg(model={"latent_dim": 16, "use_z_head": True},
+                                         training={"kernel_filter": "taper", "zero_weight_filled": True}),
+                              "/data/iso", [1.1] * 6, psf_mean="/data/psf_mean.npy")
+    assert c.data.input_shape == [59, 59, 6] and c.data.noise_factor_per_band == [1.1] * 6
+    assert c.data.pixel_scale == 0.2 and c.model.pixel_scale == 0.1          # observed vs decoder grid
+    assert c.model.n_out_channels == 6 and c.model.latent_dim == 16
+    assert c.model.use_z_head is True                                          # user's choice is kept
+    assert c.training.likelihood == "measured_noise" and c.training.forward_model == "kernel"
+    assert c.training.psf_mean == "/data/psf_mean.npy" and c.training.zero_weight_filled is True
+    assert c.training.loss_weights["kl"] == pytest.approx(1 / (59 * 59 * 6))
+    assert c.training.kl_target_value == c.training.loss_weights["kl"]
+
+
+@pytest.mark.parametrize("debvader, kwargs, match", [
+    ({"training": {"psf_mean": "/x.npy"}}, {}, "set by the pipeline"),
+    ({"model": {"pixel_scale": 0.2}}, {}, "set by the pipeline"),
+    ({"training": {"stage": 1}}, {}, "set by the pipeline"),
+    ({"training": {"not_an_option": 1}}, {}, "unknown option"),
+    ({"trainng": {}}, {}, "unknown section"),
+    ({"training": {"kernel_filter": "taper"}}, {}, "no psf_mean"),
+    ({}, {"noise_factor": [1.0] * 5}, "other bands"),
+])
+def test_debvader_config_errors(debvader, kwargs, match):
+    pytest.importorskip("debvader")
+    from dbv_pipeline.utils.config import build_debvader_config
+
+    args = dict(noise_factor=[1.0] * 6) | kwargs
+    with pytest.raises((ValueError, KeyError), match=match):
+        build_debvader_config(_train_cfg(**debvader), "/data/iso", **args)
+
+
+def test_debvader_config_needs_model_pixel_scale():
+    pytest.importorskip("debvader")
+    from dbv_pipeline.utils.config import build_debvader_config
+
+    cfg = _train_cfg()
+    del cfg["model_pixel_scale"]
+    with pytest.raises(KeyError, match="model_pixel_scale"):
+        build_debvader_config(cfg, "/data/iso", [1.0] * 6)

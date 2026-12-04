@@ -60,9 +60,19 @@ MakeCutouts:
       seed: 1234
       fill_center_max: 0.2
     masking:
-      method: footprint
-      grow_px: 2
-      shared_k: 2.0
+      # method: footprint (until 2026-12-04: other footprints grown by grow_px, catalogue companions via shared_k)
+      #         dilation  (masking-exploration branch: other detected pixels grown by dilate_px, minus the target
+      #                    footprint grown by protect_px; no catalogue companions)
+      method: dilation
+      dilate_px: 5
+      protect_px: 5
+      grow_px: 2        # footprint only
+      shared_k: 2.0     # footprint only
+      # fill: sky_window (clean window of the patch: real correlated noise, variance and bits copied)
+      #       gaussian   (N(0, MAD sigma) per band from the stamp's background; variance = sigma^2)
+      #       shuffle    (background pixels of the stamp drawn with replacement)
+      fill: sky_window
+      fill_bg_grow_px: 5   # gaussian / shuffle: background = farther than this from any detected pixel
     export:
       apply: [cut1, cut2, cut3, in_region, cut4, cut5, cut6, cut7, cut8, mask, psf, fill]   
       mask_planes: [NO_DATA, SATURATED, COSMIC_RAY, INTERPOLATED, DETECTION_EDGE]
