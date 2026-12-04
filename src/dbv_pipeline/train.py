@@ -38,7 +38,8 @@ class TrainPrior(PipelineStage):
         "resume_training": True,
         "work_dir": str,            # global
         "bands": [str],             # global
-        "pixel_scale": float,       # global
+        "pixel_scale": float,       # global: data grid
+        "model_pixel_scale": float,  # global: decoder grid
         "stamp_arcsec": float,      # global
         "internal_psf": dict,       # global
         "kernel_reg": float,        # global
@@ -54,7 +55,7 @@ class TrainPrior(PipelineStage):
 
         # --- planned
         # check_consistency(isolated_dir, noise_model, kernel_report, self.config)   # bands, pixel scale, G_int agree
-        # debvader_config = build_debvader_config(self.config, isolated_dir, noise_factor, stage=1)   # utils/config.py
+        # debvader_config = build_debvader_config(self.config, isolated_dir, noise_factor, psf_mean=self.get_input("psf_mean"))   # utils/config.py
         # best_weights = debvader.api.train(debvader_config, stage=1, experiments_dir=work_dir / "training",
         #                                   run_name=self.config["run_name"], resume=self.config["resume_training"])
         # write_model_directory(prior_model_out, best_weights, debvader_config, model_card)
@@ -92,7 +93,8 @@ class TrainDeblender(PipelineStage):
         "resume_training": True,
         "work_dir": str,            # global
         "bands": [str],             # global
-        "pixel_scale": float,       # global
+        "pixel_scale": float,       # global: data grid
+        "model_pixel_scale": float,  # global: decoder grid
         "stamp_arcsec": float,      # global
         "internal_psf": dict,       # global
         "kernel_reg": float,        # global
@@ -108,7 +110,7 @@ class TrainDeblender(PipelineStage):
 
         # --- planned
         # check_same_frame(prior_dir, blend_dir, self.config)    # bands, stamp size, G_int, scale_per_band must agree
-        # debvader_config = build_debvader_config(self.config, blend_dir, noise_factor, stage=2)
+        # debvader_config = build_debvader_config(self.config, blend_dir, noise_factor, psf_mean=...)  # stage 2: psf_mean input to add
         # best_weights = debvader.api.train(debvader_config, stage=2, experiments_dir=work_dir / "training",
         #                                   run_name=self.config["run_name"], resume=self.config["resume_training"],
         #                                   init_weights=prior_dir / "weights.h5")
