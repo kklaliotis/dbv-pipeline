@@ -21,8 +21,8 @@ class SelectSources(PipelineStage):
         cut2_pass            one-to-one Euclid match and blending entropy S_b = 0 
         cut6_pass            i-band cModel S/N above cuts.snr_min
         selected             cut1 & cut2 & cut6: the isolated-galaxy sample at catalogue level
-        rubin_deblend_pass   kept for comparison, NOT part of `selected` unless require_rubin_deblend is true:
-                             Rubin did not split the object from a neighbour 
+        rubin_isolated_pass, rubin_deblend_pass   Rubin's blending flags, recorded only: applied as cuts
+                             rubin_isolated / rubin_deblend when listed in MakeCutouts' export.apply
     The pixel-level cuts (3, 4, 5, 7, 8 and the masking decision) are applied later, by MakeCutouts.
 
     Which Rubin objects enter: those that pass the star-galaxy criterion configured in
@@ -47,7 +47,6 @@ class SelectSources(PipelineStage):
         "psf_stamp_px": 35,         
         "split": dict,              
         "dp2_cutouts": dict,        # passed to DP2-cutouts
-        "require_rubin_deblend": False,  # also cut on rubin_deblend_pass (default: only record it)
         "montage_n": 24,            # stamps per QA montage; 0 disables the montages (they need the Butler)
         "montage_seed": 0,
     }
@@ -86,8 +85,6 @@ class SelectSources(PipelineStage):
         catalogue = pd.read_parquet(cfg.data(TABLES_DIR, "catalog.parquet"))
 
         selected = catalogue["cut1_pass"] & catalogue["cut2_pass"] & catalogue["cut6_pass"]
-        if self.config["require_rubin_deblend"]:
-            selected &= catalogue["rubin_deblend_pass"]
         catalogue["selected"] = selected
 
         # ParquetFile has no writer: write to the path ceci gives (an "inprogress_" name, renamed at the end).
@@ -162,8 +159,6 @@ class SelectSources(PipelineStage):
 
         sel = cat["selected"].to_numpy(bool)
         c1, c2, c6 = (cat[k].to_numpy(bool) for k in ("cut1_pass", "cut2_pass", "cut6_pass"))
-        rd = cat["rubin_deblend_pass"].to_numpy(bool)
-        use_rd = bool(self.config["require_rubin_deblend"])
         has = cat["has_euclid_counterpart"].to_numpy(bool)
         sb = cat["sb_euclid"].to_numpy(float)
         cat["nn_euclid_arcsec"] = self.nearest_other_euclid(cat, euclid)
@@ -186,11 +181,7 @@ class SelectSources(PipelineStage):
             "cut 1: counterpart is a galaxy": int((has & c1).sum()),
             "cut 2: one-to-one and S_b = 0": int((c1 & c2).sum()),
         }
-        keep = c1 & c2
-        if use_rd:
-            keep = keep & rd
-            funnel["Rubin did not split it (isolated or 1 child)"] = int(keep.sum())
-        keep = keep & c6
+        keep = c1 & c2 & c6
         funnel[f"cut 6: i-band S/N > {float(cfg['cuts']['snr_min']):g}  (selected)"] = int(keep.sum())
         summary = {
             "name": cfg.name,
